@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>크레온 단타 수익 & 물타기 로트 추적기</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="fixed inset-0 z-40 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="settings" class="w-5 h-5 text-indigo-600"></i>
+          계좌 및 수수료 설정
+        </h2>
+        <button id="close-settings-btn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="settings-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">기준 투자 원금 (원)</label>
+          <input id="setting-capital" type="number" min="100000" step="10000" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none tabular-nums" />
+          <p class="mt-1 text-xs text-slate-500">이 금액을 초과하는 평가자산만 안전 출금 가능액으로 계산됩니다.</p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">자격증 수험비용 목표액 (원)</label>
+          <input id="setting-goal" type="number" min="10000" step="10000" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none tabular-nums" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">대신 크레온 매매 수수료율 (%)</label>
+          <div class="grid grid-cols-3 gap-2 mb-2">
+            <button type="button" data-fee-preset="standard" class="fee-preset-btn px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 text-left">
+              <div class="font-semibold text-slate-800">알뜰한 기본</div>
+              <div class="text-slate-500">0.015%</div>
+            </button>
+            <button type="button" data-fee-preset="promo" class="fee-preset-btn px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 text-left">
+              <div class="font-semibold text-slate-800">우대(유관기관)</div>
+              <div class="text-slate-500">0.0036396%</div>
+            </button>
+            <button type="button" data-fee-preset="custom" class="fee-preset-btn px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 text-left">
+              <div class="font-semibold text-slate-800">직접 입력</div>
+              <div class="text-slate-500">사용자 지정</div>
+            </button>
+          </div>
+          <input id="setting-fee" type="number" min="0" max="1" step="0.0000001" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none tabular-nums" />
+          <p class="mt-1 text-xs text-slate-500">2026년 기준 증권거래세(매도 시 코스피/코스닥 0.20%, ETF 0%)는 자동 적용됩니다.</p>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" id="cancel-settings-btn" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">취소</button>
+          <button type="submit" class="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm">설정 저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Withdraw Modal -->
+  <div id="withdraw-modal" class="fixed inset-0 z-40 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="banknote" class="w-5 h-5 text-emerald-600"></i>
+          1,000만원 초과 수익 출금하기
+        </h2>
+        <button id="close-withdraw-btn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="withdraw-guide-box" class="mb-4 rounded-xl p-3.5 text-xs leading-relaxed"></div>
+      <form id="withdraw-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">출금일자</label>
+          <input id="withdraw-date" type="date" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none" />
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-sm font-medium text-slate-700">출금 금액 (원)</label>
+            <button type="button" id="fill-max-withdraw-btn" class="text-xs font-semibold text-emerald-600 hover:text-emerald-700">안전 출금 가능액 전액 입력</button>
+          </div>
+          <input id="withdraw-amount" type="number" min="1000" step="1000" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none tabular-nums" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">메모 (용도)</label>
+          <input id="withdraw-memo" type="text" placeholder="예: 내년 자격증 응시료 및 교재비 이체" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none" />
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" id="cancel-withdraw-btn" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">취소</button>
+          <button type="submit" class="px-4 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm">출금 기록 저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Confirm Reset Modal -->
+  <div id="reset-modal" class="fixed inset-0 z-40 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm p-6">
+      <h3 class="text-base font-bold text-slate-900 mb-2">데이터를 초기화할까요?</h3>
+      <p class="text-sm text-slate-600 mb-5">모든 매매 내역과 출금 기록이 삭제되고 1,000만원 빈 장부 상태로 시작합니다.</p>
+      <div class="flex justify-end gap-2">
+        <button id="cancel-reset-btn" type="button" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">취소</button>
+        <button id="confirm-reset-btn" type="button" class="px-4 py-2 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl">초기화</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Navigation -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="trending-up" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">크레온 단타 &amp; 물타기 로트 추적기</h1>
+          <p class="text-xs text-slate-500 hidden sm:block truncate">평단가 착시 제거 · 개별 물타기 로트 수익 분리 · 1,000만원 초과 현금화</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="load-sample-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-600"></i>
+          <span class="hidden sm:inline">물타기 예시</span>
+        </button>
+        <button id="clear-data-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">빈 장부</span>
+        </button>
+        <button id="export-json-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span class="hidden md:inline">백업</span>
+        </button>
+        <label class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition cursor-pointer">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+          <span class="hidden md:inline">복원</span>
+          <input id="import-json-input" type="file" accept=".json" class="hidden" />
+        </label>
+        <button id="open-settings-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">설정</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <!-- Top KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- Card 1: Total Account Equity -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-2">
+          <span>현재 총 계좌 평가자산</span>
+          <span id="kpi-fee-badge" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px]">수수료 0.015%</span>
+        </div>
+        <div id="kpi-total-equity" class="text-2xl font-bold text-slate-900 tabular-nums">10,000,000원</div>
+        <div class="mt-2 flex items-center justify-between text-xs">
+          <span class="text-slate-500">예수금 <strong id="kpi-cash" class="text-slate-700 tabular-nums">10,000,000원</strong></span>
+          <span id="kpi-total-return" class="font-semibold tabular-nums">+0.00%</span>
+        </div>
+      </div>
+
+      <!-- Card 2: Withdrawable Over 10M -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-2">
+            <span>원금 초과 출금 가능액</span>
+            <span id="kpi-capital-label" class="text-[11px] text-slate-400">기준 1,000만원</span>
+          </div>
+          <div id="kpi-withdrawable" class="text-2xl font-bold text-emerald-600 tabular-nums">0원</div>
+        </div>
+        <div class="mt-3 flex items-center justify-between gap-2">
+          <span id="kpi-withdraw-hint" class="text-[11px] text-slate-500 leading-tight">원금 초과 시 출금 가능</span>
+          <button id="open-withdraw-btn" type="button" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition shadow-sm">
+            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+            출금 기록
+          </button>
+        </div>
+      </div>
+
+      <!-- Card 3: Lot vs Avg Cost Comparison -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-2">
+          <span>실현 순수익 (물타기 로트 기준)</span>
+          <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold">제비용 차감</span>
+        </div>
+        <div id="kpi-lot-pnl" class="text-2xl font-bold text-slate-900 tabular-nums">0원</div>
+        <div class="mt-2 flex items-center justify-between text-xs">
+          <span class="text-slate-500">크레온 평단가 기준:</span>
+          <span id="kpi-avg-pnl" class="font-semibold tabular-nums">0원</span>
+        </div>
+      </div>
+
+      <!-- Card 4: Certification Fund Progress -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-2">
+          <span>자격증 수험비용 모금액</span>
+          <span id="kpi-cert-pct" class="font-semibold text-indigo-600 tabular-nums">0%</span>
+        </div>
+        <div id="kpi-withdrawn-total" class="text-2xl font-bold text-slate-900 tabular-nums">0원</div>
+        <div class="mt-2.5 w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+          <div id="kpi-cert-bar" class="bg-indigo-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <div class="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+          <span>누적 출금 현금화</span>
+          <span id="kpi-cert-goal" class="tabular-nums">목표 1,500,000원</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Insight Banner for Averaging Down Illusion -->
+    <div id="illusion-alert" class="hidden rounded-2xl border border-amber-200 bg-amber-50/90 p-4 flex items-start gap-3">
+      <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-600 shrink-0 mt-0.5"></i>
+      <div class="text-xs sm:text-sm text-amber-900 leading-relaxed" id="illusion-alert-text"></div>
+    </div>
+
+    <!-- Main Interactive Workspace: Trade Entry + Holdings/Lots -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Left: Trade Entry Form (5 cols) -->
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="plus-circle" class="w-5 h-5 text-indigo-600"></i>
+            매매 체결 기록 입력
+          </h2>
+          <div class="inline-flex rounded-xl bg-slate-100 p-1">
+            <button type="button" id="side-buy-btn" class="px-3 py-1 text-xs font-semibold rounded-lg bg-rose-600 text-white shadow-sm transition">매수</button>
+            <button type="button" id="side-sell-btn" class="px-3 py-1 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">매도</button>
+          </div>
+        </div>
+
+        <form id="trade-form" class="space-y-3.5">
+          <input type="hidden" id="trade-side" value="BUY" />
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">거래일자</label>
+              <input id="trade-date" type="date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">시장 구분 (2026 세율)</label>
+              <select id="trade-market" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                <option value="KOSPI">코스피 (세금 0.20%)</option>
+                <option value="KOSDAQ">코스닥 (세금 0.20%)</option>
+                <option value="ETF">ETF/ETN (세금 0%)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-medium text-slate-600">종목명</label>
+              <span id="holding-quick-select-wrap" class="hidden text-[11px]">
+                <button type="button" id="use-holding-btn" class="text-indigo-600 hover:underline font-medium">보유 종목에서 선택</button>
+              </span>
+            </div>
+            <input id="trade-ticker" list="ticker-datalist" type="text" placeholder="예: 삼성전자, 에코프로비엠" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none" />
+            <datalist id="ticker-datalist"></datalist>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">체결 단가 (원)</label>
+              <input id="trade-price" type="number" min="1" step="1" placeholder="예: 136000" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">수량 (주)</label>
+              <input id="trade-qty" type="number" min="1" step="1" placeholder="예: 30" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none tabular-nums" />
+            </div>
+          </div>
+
+          <!-- Sell Matching Options -->
+          <div id="sell-options-box" class="hidden space-y-3 rounded-xl bg-slate-50 border border-slate-200 p-3.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">물타기 매도 로트 매칭 방식</label>
+              <select id="trade-match-mode" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:border-indigo-500 outline-none">
+                <option value="LIFO">물타기 단타 우선 (LIFO · 최근 매수분부터 차감)</option>
+                <option value="SPECIFIC">특정 매수 건(Lot) 직접 지정</option>
+                <option value="FIFO">선입선출 (FIFO · 먼저 매수한 물량부터 차감)</option>
+              </select>
+            </div>
+            <div id="specific-lot-wrap" class="hidden">
+              <label class="block text-xs font-medium text-slate-600 mb-1">매도할 특정 매수 건(Lot) 선택</label>
+              <select id="trade-specific-lot" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:border-indigo-500 outline-none"></select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">메모 (선택)</label>
+            <input id="trade-memo" type="text" placeholder="예: 장중 눌림목 물타기 단타, 당일 청산 등" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none" />
+          </div>
+
+          <!-- Real-time Preview -->
+          <div id="trade-preview" class="rounded-xl bg-indigo-50/70 border border-indigo-100 p-3 text-xs space-y-1 text-slate-700">
+            <div class="flex justify-between">
+              <span>예상 거래금액</span>
+              <strong id="preview-gross" class="tabular-nums">0원</strong>
+            </div>
+            <div class="flex justify-between">
+              <span>예상 수수료 + 제세금</span>
+              <span id="preview-cost" class="tabular-nums text-slate-600">0원</span>
+            </div>
+            <div id="preview-pnl-row" class="hidden flex justify-between pt-1 border-t border-indigo-100">
+              <span>예상 로트 순손익</span>
+              <strong id="preview-pnl" class="tabular-nums">0원</strong>
+            </div>
+          </div>
+
+          <button type="submit" id="trade-submit-btn" class="w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition flex items-center justify-center gap-2">
+            <i data-lucide="check" class="w-4 h-4"></i>
+            매수 기록 추가
+          </button>
+        </form>
+      </div>
+
+      <!-- Right: Holdings & Open Lots + Charts (7 cols) -->
+      <div class="lg:col-span-7 space-y-6">
+        <!-- Open Holdings & Lots -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="layers" class="w-5 h-5 text-indigo-600"></i>
+                보유 종목 &amp; 개별 매수 로트(Lot) 현황
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">현재가를 수정하면 미실현 평가손익과 1,000만원 초과 안전 출금 가능액이 즉시 재계산됩니다.</p>
+            </div>
+          </div>
+          <div id="holdings-container" class="space-y-4"></div>
+        </div>
+
+        <!-- Charts -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+            <h3 class="text-sm font-bold text-slate-900 mb-3">총 자산 추이 vs 원금(1,000만원)</h3>
+            <div class="relative h-64">
+              <canvas id="equity-chart"></canvas>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+            <h3 class="text-sm font-bold text-slate-900 mb-3">매도 건별: 로트 순수익 vs 평단가 손익</h3>
+            <div class="relative h-64">
+              <canvas id="comparison-chart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Tabs: Trade Ledger & Withdrawals -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="border-b border-slate-200 px-5 pt-4 flex items-center justify-between flex-wrap gap-2">
+        <div class="flex gap-4">
+          <button type="button" data-tab="trades" class="tab-btn pb-3 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-600">
+            매매 내역 &amp; 로트 손익 비교
+          </button>
+          <button type="button" data-tab="withdrawals" class="tab-btn pb-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800">
+            출금(자격증 자금) 내역
+          </button>
+          <button type="button" data-tab="guide" class="tab-btn pb-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800">
+            계산 원칙 안내
+          </button>
+        </div>
+        <span id="trade-count-badge" class="text-xs text-slate-500 pb-3">총 0건</span>
+      </div>
+
+      <!-- Tab 1: Trades Table -->
+      <div id="tab-trades" class="tab-panel overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+          <thead>
+            <tr class="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <th class="py-3 px-4 font-semibold">일자</th>
+              <th class="py-3 px-4 font-semibold">종목</th>
+              <th class="py-3 px-4 font-semibold">구분</th>
+              <th class="py-3 px-4 font-semibold text-right">단가 / 수량</th>
+              <th class="py-3 px-4 font-semibold text-right">제비용</th>
+              <th class="py-3 px-4 font-semibold text-right">물타기 로트 순손익</th>
+              <th class="py-3 px-4 font-semibold text-right">크레온 평단가 손익</th>
+              <th class="py-3 px-4 font-semibold">매칭/구분</th>
+              <th class="py-3 px-4 font-semibold text-center">삭제</th>
+            </tr>
+          </thead>
+          <tbody id="trades-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+
+      <!-- Tab 2: Withdrawals Table -->
+      <div id="tab-withdrawals" class="tab-panel hidden overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+          <thead>
+            <tr class="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <th class="py-3 px-4 font-semibold">출금일자</th>
+              <th class="py-3 px-4 font-semibold text-right">출금 금액</th>
+              <th class="py-3 px-4 font-semibold">메모</th>
+              <th class="py-3 px-4 font-semibold text-center">삭제</th>
+            </tr>
+          </thead>
+          <tbody id="withdrawals-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+
+      <!-- Tab 3: Logic Guide -->
+      <div id="tab-guide" class="tab-panel hidden p-6 text-sm text-slate-700 space-y-3 leading-relaxed">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4">
+            <h4 class="font-bold text-slate-900 mb-1.5">1. 물타기 평단가 착시 해결</h4>
+            <p class="text-xs text-slate-600">
+              기존 물량(예: 15만원)에 물타기(예: 13만원)를 해 평단가가 14만원일 때, 13.6만원에 물타기 수량만 매도하면 크레온 앱에는 <strong>평단가 대비 손실(-12만원)</strong>로 표시됩니다. 본 프로그램은 <strong>LIFO(최근 매수 우선) 또는 특정 로트 지정</strong>으로 실제 단타 순수익(+18만원 수준)을 분리 계산합니다.
+            </p>
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4">
+            <h4 class="font-bold text-slate-900 mb-1.5">2. 1,000만원 초과 안전 출금 기준</h4>
+            <p class="text-xs text-slate-600">
+              단타 로트에서 수익이 났더라도 기존 보유 물량의 평가손실 때문에 <strong>총 계좌 평가자산(예수금 + 보유평가액)이 1,000만원 이하</strong>라면, 현금을 출금할 경우 투자 원금이 훼손됩니다. 따라서 <strong>총 평가자산 - 1,000만원</strong>을 실제 안전 출금 가능액으로 판정합니다.
+            </p>
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4">
+            <h4 class="font-bold text-slate-900 mb-1.5">3. 크레온 수수료 및 2026 세율</h4>
+            <p class="text-xs text-slate-600">
+              매수·매도 시 각각 설정된 수수료율(기본 알뜰한 0.015%, 우대 0.0036396%)을 적용하고, 매도 시 2026년 개정 세법 기준 <strong>코스피 0.20%(거래세 0.05%+농특세 0.15%) · 코스닥 0.20% · ETF 0%</strong>를 원 미만 절사하여 자동 차감합니다.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'creon_daytrade_tracker_v1';
+
+      const TAX_RATES = {
+        KOSPI: 0.002,   // 0.20% (증권거래세 0.05% + 농특세 0.15%, 2026년 기준)
+        KOSDAQ: 0.002,  // 0.20% (2026년 기준)
+        ETF: 0.0        // 0.00%
+      };
+
+      const FEE_PRESETS = {
+        standard: 0.015,
+        promo: 0.0036396
+      };
+
+      function getTodayStr() {
+        const d = new Date();
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+
+      function createSampleState() {
+        return {
+          settings: {
+            initialCapital: 10000000,
+            certGoal: 1500000,
+            feeRatePct: 0.015,
+            feePreset: 'standard'
+          },
+          trades: [
+            {
+              id: 't1',
+              date: '2026-11-23',
+              ticker: '삼성전자',
+              market: 'KOSPI',
+              side: 'BUY',
+              price: 60000,
+              qty: 100,
+              matchMode: 'LIFO',
+              memo: '장초반 돌파 매수 (600만원)'
+            },
+            {
+              id: 't2',
+              date: '2026-11-23',
+              ticker: '삼성전자',
+              market: 'KOSPI',
+              side: 'SELL',
+              price: 61500,
+              qty: 100,
+              matchMode: 'LIFO',
+              memo: '당일 목표가 달성 전량 매도'
+            },
+            {
+              id: 't3',
+              date: '2026-11-24',
+              ticker: '에코프로비엠',
+              market: 'KOSDAQ',
+              side: 'BUY',
+              price: 150000,
+              qty: 30,
+              matchMode: 'LIFO',
+              memo: '1차 진입 후 하락으로 오버나잇 (450만원)'
+            },
+            {
+              id: 't4',
+              date: '2026-11-25',
+              ticker: '에코프로비엠',
+              market: 'KOSDAQ',
+              side: 'BUY',
+              price: 130000,
+              qty: 30,
+              matchMode: 'LIFO',
+              memo: '저점 물타기 30주 추가 (평단가 140,000원)'
+            },
+            {
+              id: 't5',
+              date: '2026-11-25',
+              ticker: '에코프로비엠',
+              market: 'KOSDAQ',
+              side: 'SELL',
+              price: 136000,
+              qty: 30,
+              matchMode: 'LIFO',
+              memo: '물타기 물량만 당일 반등 청산 (평단가보단 낮지만 물타기 단타 수익!)'
+            },
+            {
+              id: 't6',
+              date: '2026-11-26',
+              ticker: '한화에어로스페이스',
+              market: 'KOSPI',
+              side: 'BUY',
+              price: 350000,
+              qty: 10,
+              matchMode: 'LIFO',
+              memo: '당일 단타 매수 (350만원)'
+            },
+            {
+              id: 't7',
+              date: '2026-11-26',
+              ticker: '한화에어로스페이스',
+              market: 'KOSPI',
+              side: 'SELL',
+              price: 362000,
+              qty: 10,
+              matchMode: 'LIFO',
+              memo: '당일 매도 수익 실현'
+            }
+          ],
+          currentPrices: {
+            '에코프로비엠': 142000
+          },
+          withdrawals: [
+            {
+              id: 'w1',
+              date: '2026-11-23',
+              amount: 130000,
+              memo: '1차 당일 단타 수익 출금 (자격증 교재비)'
+            }
+          ]
+        };
+      }
+
+      function createEmptyState(prevSettings) {
+        return {
+          settings: prevSettings ? { ...prevSettings } : {
+            initialCapital: 10000000,
+            certGoal: 1500000,
+            feeRatePct: 0.015,
+            feePreset: 'standard'
+          },
+          trades: [],
+          currentPrices: {},
+          withdrawals: []
+        };
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.settings && Array.isArray(parsed.trades)) {
+              return parsed;
+            }
+          }
+        } catch (e) {
+          // ignore storage errors
+        }
+        return createSampleState();
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          // ignore storage errors
+        }
+      }
+
+      let state = loadState();
+      let equityChart = null;
+      let comparisonChart = null;
+
+      function fmtWon(n) {
+        if (!Number.isFinite(n)) return '0원';
+        const rounded = Math.round(n);
+        return rounded.toLocaleString('ko-KR') + '원';
+      }
+
+      function fmtSignedWon(n) {
+        if (!Number.isFinite(n)) return '0원';
+        const rounded = Math.round(n);
+        const prefix = rounded > 0 ? '+' : '';
+        return prefix + rounded.toLocaleString('ko-KR') + '원';
+      }
+
+      function showToast(msg, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const colors = {
+          info: 'bg-slate-900 text-white',
+          success: 'bg-emerald-600 text-white',
+          error: 'bg-rose-600 text-white',
+          warn: 'bg-amber-600 text-white'
+        };
+        const el = document.createElement('div');
+        el.className = `${colors[type] || colors.info} px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-medium transition-all duration-300`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.classList.add('opacity-0', 'translate-y-1');
+          setTimeout(() => el.remove(), 300);
+        }, 2800);
+      }
+
+      // Core Portfolio & Dual-Accounting Engine (Lot vs Moving Average)
+      function computePortfolio() {
+        const feeRate = (Number(state.settings.feeRatePct) || 0) / 100;
+        const initialCapital = Number(state.settings.initialCapital) || 10000000;
+
+        let cash = initialCapital;
+        const lotsByTicker = {}; // ticker -> [{ id, date, ticker, market, buyPrice, origQty, remQty, buyFee }]
+        const avgByTicker = {};  // ticker -> { qty, costTotal, buyFeeTotal, market, lastPrice }
+        const tradeResults = []; // enriched trades in chronological order
+        const equityEvents = []; // { date, equity }
+
+        // Sort trades stably by date then original order
+        const indexedTrades = state.trades.map((t, idx) => ({ ...t, _idx: idx }));
+        indexedTrades.sort((a, b) => {
+          if (a.date !== b.date) return a.date.localeCompare(b.date);
+          return a._idx - b._idx;
+        });
+
+        let totalLotRealizedPnl = 0;
+        let totalAvgRealizedPnl = 0;
+
+        for (const t of indexedTrades) {
+          const price = Number(t.price) || 0;
+          const qty = Number(t.qty) || 0;
+          const gross = price * qty;
+          const taxRate = TAX_RATES[t.market] ?? 0.002;
+
+          if (!lotsByTicker[t.ticker]) lotsByTicker[t.ticker] = [];
+          if (!avgByTicker[t.ticker]) {
+            avgByTicker[t.ticker] = { qty: 0, costTotal: 0, buyFeeTotal: 0, market: t.market, lastPrice: price };
+          }
+          const avgObj = avgByTicker[t.ticker];
+          avgObj.market = t.market;
+          avgObj.lastPrice = price;
+
+          if (t.side === 'BUY') {
+            const buyFee = Math.floor(gross * feeRate);
+            cash -= (gross + buyFee);
+
+            lotsByTicker[t.ticker].push({
+              id: t.id,
+              date: t.date,
+              ticker: t.ticker,
+              market: t.market,
+              buyPrice: price,
+              origQty: qty,
+              remQty: qty,
+              buyFee: buyFee
+            });
+
+            avgObj.qty += qty;
+            avgObj.costTotal += gross;
+            avgObj.buyFeeTotal += buyFee;
+
+            tradeResults.push({
+              ...t,
+              fee: buyFee,
+              tax: 0,
+              totalCost: buyFee,
+              lotPnl: null,
+              avgPnl: null,
+              isSameDay: null,
+              matchSummary: '신규 로트 생성'
+            });
+          } else {
+            // SELL
+            const sellFee = Math.floor(gross * feeRate);
+            const tax = Math.floor(gross * taxRate);
+            cash += (gross - sellFee - tax);
+
+            // 1) Moving Average (Creon App style)
+            let avgPnl = 0;
+            if (avgObj.qty > 0) {
+              const matchedQty = Math.min(qty, avgObj.qty);
+              const unitCost = avgObj.costTotal / avgObj.qty;
+              const unitBuyFee = avgObj.buyFeeTotal / avgObj.qty;
+              const matchedCost = unitCost * matchedQty;
+              const matchedBuyFee = Math.round(unitBuyFee * matchedQty);
+
+              avgPnl = (price * matchedQty - matchedCost) - matchedBuyFee - sellFee - tax;
+              avgObj.qty -= matchedQty;
+              avgObj.costTotal -= matchedCost;
+              avgObj.buyFeeTotal -= (unitBuyFee * matchedQty);
+            } else {
+              avgPnl = -sellFee - tax;
+            }
+
+            // 2) Lot Matching (LIFO / FIFO / SPECIFIC)
+            let remToSell = qty;
+            const lots = lotsByTicker[t.ticker];
+            let lotGrossPnl = 0;
+            let allocBuyFee = 0;
+            let sameDayMatchedQty = 0;
+            const matchedLotLabels = [];
+
+            const consumeLot = (lot) => {
+              if (remToSell <= 0 || lot.remQty <= 0) return;
+              const take = Math.min(remToSell, lot.remQty);
+              lot.remQty -= take;
+              remToSell -= take;
+              lotGrossPnl += (price - lot.buyPrice) * take;
+              allocBuyFee += Math.round(lot.buyFee * (take / lot.origQty));
+              if (lot.date === t.date) sameDayMatchedQty += take;
+              matchedLotLabels.push(`${lot.buyPrice.toLocaleString()}원(${take}주)`);
+            };
+
+            if (t.matchMode === 'SPECIFIC' && t.targetLotId) {
+              const target = lots.find(l => l.id === t.targetLotId);
+              if (target) consumeLot(target);
+              // fallback LIFO if sell qty exceeds selected lot
+              for (let i = lots.length - 1; i >= 0 && remToSell > 0; i--) {
+                consumeLot(lots[i]);
+              }
+            } else if (t.matchMode === 'FIFO') {
+              for (let i = 0; i < lots.length && remToSell > 0; i++) {
+                consumeLot(lots[i]);
+              }
+            } else {
+              // Default LIFO (물타기 단타 우선)
+              for (let i = lots.length - 1; i >= 0 && remToSell > 0; i--) {
+                consumeLot(lots[i]);
+              }
+            }
+
+            const lotPnl = lotGrossPnl - allocBuyFee - sellFee - tax;
+            totalLotRealizedPnl += lotPnl;
+            totalAvgRealizedPnl += avgPnl;
+
+            const isSameDay = sameDayMatchedQty === qty && qty > 0;
+            const modeLabel = t.matchMode === 'FIFO' ? 'FIFO' : (t.matchMode === 'SPECIFIC' ? '지정로트' : 'LIFO');
+
+            tradeResults.push({
+              ...t,
+              fee: sellFee,
+              tax: tax,
+              totalCost: sellFee + tax + allocBuyFee,
+              lotPnl,
+              avgPnl,
+              isSameDay,
+              matchSummary: `${modeLabel}: ${matchedLotLabels.join(', ') || '미매칭'}`
+            });
+          }
+
+          // Snapshot equity at this trade point (using last known trade prices)
+          let holdingsAtPoint = 0;
+          for (const tk of Object.keys(lotsByTicker)) {
+            const remShares = lotsByTicker[tk].reduce((s, l) => s + l.remQty, 0);
+            const refPrice = avgByTicker[tk]?.lastPrice || 0;
+            holdingsAtPoint += remShares * refPrice;
+          }
+          equityEvents.push({ date: t.date, equity: cash + holdingsAtPoint });
+        }
+
+        // Apply Withdrawals
+        const sortedWithdrawals = [...state.withdrawals].sort((a, b) => a.date.localeCompare(b.date));
+        let totalWithdrawn = 0;
+        for (const w of sortedWithdrawals) {
+          const amt = Number(w.amount) || 0;
+          cash -= amt;
+          totalWithdrawn += amt;
+        }
+
+        // Current Holdings Summary
+        const holdings = [];
+        let holdingsValue = 0;
+        for (const tk of Object.keys(lotsByTicker)) {
+          const openLots = lotsByTicker[tk].filter(l => l.remQty > 0);
+          if (openLots.length === 0) continue;
+          const totalQty = openLots.reduce((s, l) => s + l.remQty, 0);
+          const avgCost = avgByTicker[tk].qty > 0 ? avgByTicker[tk].costTotal / avgByTicker[tk].qty : 0;
+          const curPrice = Number(state.currentPrices[tk]) > 0
+            ? Number(state.currentPrices[tk])
+            : (avgByTicker[tk].lastPrice || avgCost);
+          const evalAmt = curPrice * totalQty;
+          holdingsValue += evalAmt;
+
+          const lotCostSum = openLots.reduce((sum, l) => sum + l.buyPrice * l.remQty, 0);
+          const lotAvgCost = totalQty > 0 ? lotCostSum / totalQty : 0;
+          holdings.push({
+            ticker: tk,
+            market: avgByTicker[tk].market,
+            totalQty,
+            avgCost,
+            lotAvgCost,
+            curPrice,
+            evalAmt,
+            unrealizedPnl: (curPrice - avgCost) * totalQty,
+            lotUnrealizedPnl: (curPrice - lotAvgCost) * totalQty,
+            openLots
+          });
+        }
+
+        const totalEquity = cash + holdingsValue;
+        const netTotalProfit = totalEquity + totalWithdrawn - initialCapital;
+        const totalReturnPct = initialCapital > 0 ? (netTotalProfit / initialCapital) * 100 : 0;
+        const safeWithdrawable = Math.max(0, totalEquity - initialCapital);
+
+        return {
+          initialCapital,
+          cash,
+          holdingsValue,
+          totalEquity,
+          totalWithdrawn,
+          netTotalProfit,
+          totalReturnPct,
+          safeWithdrawable,
+          totalLotRealizedPnl,
+          totalAvgRealizedPnl,
+          holdings,
+          tradeResults,
+          sortedWithdrawals,
+          equityEvents
+        };
+      }
+
+      function renderAll() {
+        const data = computePortfolio();
+        const certGoal = Number(state.settings.certGoal) || 1500000;
+
+        // KPI 1
+        document.getElementById('kpi-fee-badge').textContent = `수수료 ${state.settings.feeRatePct}%`;
+        document.getElementById('kpi-total-equity').textContent = fmtWon(data.totalEquity);
+        document.getElementById('kpi-cash').textContent = fmtWon(data.cash);
+        const retEl = document.getElementById('kpi-total-return');
+        retEl.textContent = `${data.totalReturnPct >= 0 ? '+' : ''}${data.totalReturnPct.toFixed(2)}% (누적)`;
+        retEl.className = `font-semibold tabular-nums ${data.totalReturnPct >= 0 ? 'text-rose-600' : 'text-blue-600'}`;
+
+        // KPI 2
+        document.getElementById('kpi-capital-label').textContent = `기준 ${(data.initialCapital / 10000).toLocaleString()}만원`;
+        const wEl = document.getElementById('kpi-withdrawable');
+        wEl.textContent = fmtWon(data.safeWithdrawable);
+        wEl.className = `text-2xl font-bold tabular-nums ${data.safeWithdrawable > 0 ? 'text-emerald-600' : 'text-slate-400'}`;
+        document.getElementById('kpi-withdraw-hint').textContent = data.safeWithdrawable > 0
+          ? '원금 훼손 없이 즉시 출금 가능'
+          : (data.holdings.length > 0 ? '보유 물량 평가 포함 원금 이하' : '원금 초과 수익 발생 시 활성화');
+
+        // KPI 3
+        const lotEl = document.getElementById('kpi-lot-pnl');
+        lotEl.textContent = fmtSignedWon(data.totalLotRealizedPnl);
+        lotEl.className = `text-2xl font-bold tabular-nums ${data.totalLotRealizedPnl >= 0 ? 'text-rose-600' : 'text-blue-600'}`;
+        const avgEl = document.getElementById('kpi-avg-pnl');
+        avgEl.textContent = fmtSignedWon(data.totalAvgRealizedPnl);
+        avgEl.className = `font-semibold tabular-nums ${data.totalAvgRealizedPnl >= 0 ? 'text-rose-600' : 'text-blue-600'}`;
+
+        // KPI 4
+        const certPct = certGoal > 0 ? Math.min(100, (data.totalWithdrawn / certGoal) * 100) : 0;
+        document.getElementById('kpi-cert-pct').textContent = `${certPct.toFixed(1)}%`;
+        document.getElementById('kpi-withdrawn-total').textContent = fmtWon(data.totalWithdrawn);
+        document.getElementById('kpi-cert-bar').style.width = `${certPct}%`;
+        document.getElementById('kpi-cert-goal').textContent = `목표 ${fmtWon(certGoal)}`;
+
+        // Illusion Alert Banner
+        const alertBox = document.getElementById('illusion-alert');
+        const alertText = document.getElementById('illusion-alert-text');
+        const diff = data.totalLotRealizedPnl - data.totalAvgRealizedPnl;
+        if (Math.abs(diff) >= 1000) {
+          alertBox.classList.remove('hidden');
+          alertText.innerHTML = `<strong>평단가 착시 감지:</strong> 크레온 앱(이동평균법) 기준 실현 손익은 <strong>${fmtSignedWon(data.totalAvgRealizedPnl)}</strong>이지만, 실제 물타기 로트(LIFO/지정) 기준 단타 순수익은 <strong>${fmtSignedWon(data.totalLotRealizedPnl)}</strong>입니다 (차이 <strong>${fmtSignedWon(diff)}</strong>). 단, 출금 전 <strong>총 계좌 평가자산(${fmtWon(data.totalEquity)})</strong>이 기준 원금(${fmtWon(data.initialCapital)})을 넘었는지 반드시 확인하세요.`;
+        } else {
+          alertBox.classList.add('hidden');
+        }
+
+        renderHoldings(data);
+        renderTradesTable(data);
+        renderWithdrawalsTable(data);
+        updateTickerDatalist(data);
+        updateSpecificLotOptions();
+        renderCharts(data);
+        updatePreview();
+
+        if (window.lucide) {
+          window.lucide.createIcons();
+        }
+      }
+
+      function renderHoldings(data) {
+        const container = document.getElementById('holdings-container');
+        if (data.holdings.length === 0) {
+          container.innerHTML = `
+            <div class="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+              현재 보유 중인 주식이 없습니다. (100% 현금 보유 상태 · 당일 매수/당일 매도 원칙 준수 중)
+            </div>`;
+          return;
+        }
+
+        container.innerHTML = data.holdings.map(h => {
+          const pnlColor = h.lotUnrealizedPnl >= 0 ? 'text-rose-600' : 'text-blue-600';
+          const lotsHtml = h.openLots.map(l => {
+            const lotPnl = (h.curPrice - l.buyPrice) * l.remQty;
+            const lotColor = lotPnl >= 0 ? 'text-rose-600' : 'text-blue-600';
+            return `
+              <div class="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                <div class="flex items-center gap-2">
+                  <span class="text-slate-400 tabular-nums">${l.date}</span>
+                  <span class="font-semibold text-slate-700 tabular-nums">${fmtWon(l.buyPrice)}</span>
+                  <span class="text-slate-500">× ${l.remQty}주</span>
+                </div>
+                <span class="font-semibold tabular-nums ${lotColor}">${fmtSignedWon(lotPnl)}</span>
+              </div>`;
+          }).join('');
+
+          return `
+            <div class="rounded-xl border border-slate-200 p-4 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold text-slate-900">${h.ticker}</span>
+                    <span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-slate-100 text-slate-600">${h.market}</span>
+                    <span class="text-xs text-slate-500 tabular-nums">총 ${h.totalQty}주 · 잔여원가 ${fmtWon(h.lotAvgCost)} (크레온 평단 ${fmtWon(h.avgCost)})</span>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <label class="text-[11px] text-slate-500">현재가</label>
+                  <input type="number" min="1" step="100" data-curprice-ticker="${h.ticker}" value="${Math.round(h.curPrice)}" class="cur-price-input w-28 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-right tabular-nums focus:border-indigo-500 outline-none" />
+                  <span class="text-xs font-bold tabular-nums ${pnlColor}" title="잔여 로트 원가 기준 평가손익">${fmtSignedWon(h.lotUnrealizedPnl)}</span>
+                </div>
+              </div>
+              <div class="space-y-1.5">
+                <div class="text-[11px] font-semibold text-slate-500">개별 매수 로트(Lot) 내역</div>
+                ${lotsHtml}
+              </div>
+            </div>`;
+        }).join('');
+
+        container.querySelectorAll('.cur-price-input').forEach(inp => {
+          inp.addEventListener('change', (e) => {
+            const tk = e.target.getAttribute('data-curprice-ticker');
+            const val = Number(e.target.value);
+            if (val > 0) {
+              state.currentPrices[tk] = val;
+              saveState();
+              renderAll();
+            }
+          });
+        });
+      }
+
+      function renderTradesTable(data) {
+        const tbody = document.getElementById('trades-tbody');
+        document.getElementById('trade-count-badge').textContent = `총 ${data.tradeResults.length}건`;
+
+        if (data.tradeResults.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-xs">기록된 매매 내역이 없습니다. 좌측 폼에서 첫 매매를 입력해 보세요.</td></tr>`;
+          return;
+        }
+
+        const rows = [...data.tradeResults].reverse();
+        tbody.innerHTML = rows.map(t => {
+          const isBuy = t.side === 'BUY';
+          const sideBadge = isBuy
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700">매수</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700">매도</span>';
+
+          const lotCell = isBuy ? '<span class="text-slate-300">-</span>'
+            : `<span class="font-bold tabular-nums ${t.lotPnl >= 0 ? 'text-rose-600' : 'text-blue-600'}">${fmtSignedWon(t.lotPnl)}</span>`;
+
+          const avgCell = isBuy ? '<span class="text-slate-300">-</span>'
+            : `<span class="font-semibold tabular-nums ${t.avgPnl >= 0 ? 'text-rose-600' : 'text-blue-600'}">${fmtSignedWon(t.avgPnl)}</span>`;
+
+          const dayBadge = isBuy ? '' : (t.isSameDay
+            ? '<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 mr-1">당일단타</span>'
+            : '<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 mr-1">오버나잇</span>');
+
+          return `
+            <tr class="hover:bg-slate-50/70">
+              <td class="py-3 px-4 text-slate-600 tabular-nums whitespace-nowrap">${t.date}</td>
+              <td class="py-3 px-4">
+                <div class="font-semibold text-slate-900">${t.ticker}</div>
+                <div class="text-[11px] text-slate-400">${t.memo || t.market}</div>
+              </td>
+              <td class="py-3 px-4">${sideBadge}</td>
+              <td class="py-3 px-4 text-right tabular-nums">
+                <div class="font-medium text-slate-800">${fmtWon(t.price)}</div>
+                <div class="text-[11px] text-slate-500">${t.qty.toLocaleString()}주</div>
+              </td>
+              <td class="py-3 px-4 text-right text-slate-500 tabular-nums">${fmtWon(t.fee + t.tax)}</td>
+              <td class="py-3 px-4 text-right">${lotCell}</td>
+              <td class="py-3 px-4 text-right">${avgCell}</td>
+              <td class="py-3 px-4 text-xs text-slate-600">
+                ${dayBadge}<span>${t.matchSummary}</span>
+              </td>
+              <td class="py-3 px-4 text-center">
+                <button type="button" data-delete-trade="${t.id}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </td>
+            </tr>`;
+        }).join('');
+
+        tbody.querySelectorAll('[data-delete-trade]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.getAttribute('data-delete-trade');
+            state.trades = state.trades.filter(x => x.id !== id);
+            saveState();
+            renderAll();
+            showToast('매매 내역을 삭제했습니다.', 'info');
+          });
+        });
+      }
+
+      function renderWithdrawalsTable(data) {
+        const tbody = document.getElementById('withdrawals-tbody');
+        if (data.sortedWithdrawals.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-400 text-xs">출금 내역이 없습니다. 1,000만원 초과 수익 발생 시 상단의 [출금 기록]을 눌러 기록하세요.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = [...data.sortedWithdrawals].reverse().map(w => `
+          <tr class="hover:bg-slate-50/70">
+            <td class="py-3 px-4 text-slate-600 tabular-nums">${w.date}</td>
+            <td class="py-3 px-4 text-right font-bold text-emerald-600 tabular-nums">${fmtWon(w.amount)}</td>
+            <td class="py-3 px-4 text-slate-700">${w.memo || '-'}</td>
+            <td class="py-3 px-4 text-center">
+              <button type="button" data-delete-withdrawal="${w.id}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </td>
+          </tr>
+        `).join('');
+
+        tbody.querySelectorAll('[data-delete-withdrawal]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.getAttribute('data-delete-withdrawal');
+            state.withdrawals = state.withdrawals.filter(x => x.id !== id);
+            saveState();
+            renderAll();
+            showToast('출금 내역을 삭제했습니다.', 'info');
+          });
+        });
+      }
+
+      function renderCharts(data) {
+        const eqCtx = document.getElementById('equity-chart').getContext('2d');
+        const cmpCtx = document.getElementById('comparison-chart').getContext('2d');
+
+        // Equity series
+        const labels = ['시작', ...data.equityEvents.map(e => e.date.slice(5))];
+        const eqValues = [data.initialCapital, ...data.equityEvents.map(e => Math.round(e.equity))];
+        const baseLine = labels.map(() => data.initialCapital);
+
+        if (equityChart) equityChart.destroy();
+        equityChart = new Chart(eqCtx, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: '계좌 평가자산',
+                data: eqValues,
+                borderColor: '#4f46e5',
+                backgroundColor: 'rgba(79, 70, 229, 0.1)',
+                fill: true,
+                tension: 0.25,
+                pointRadius: 3
+              },
+              {
+                label: '기준 원금',
+                data: baseLine,
+                borderColor: '#94a3b8',
+                borderDash: [5, 5],
+                pointRadius: 0,
+                fill: false
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+            scales: {
+              y: {
+                ticks: {
+                  font: { size: 10 },
+                  callback: (v) => (v / 10000).toLocaleString() + '만'
+                }
+              },
+              x: { ticks: { font: { size: 10 } } }
+            }
+          }
+        });
+
+        // Comparison Bar Chart (Sell trades)
+        const sells = data.tradeResults.filter(t => t.side === 'SELL');
+        const sellLabels = sells.length ? sells.map(s => `${s.ticker.slice(0, 5)}(${s.date.slice(5)})`) : ['매도 없음'];
+        const lotVals = sells.length ? sells.map(s => Math.round(s.lotPnl)) : [0];
+        const avgVals = sells.length ? sells.map(s => Math.round(s.avgPnl)) : [0];
+
+        if (comparisonChart) comparisonChart.destroy();
+        comparisonChart = new Chart(cmpCtx, {
+          type: 'bar',
+          data: {
+            labels: sellLabels,
+            datasets: [
+              {
+                label: '물타기 로트 순수익',
+                data: lotVals,
+                backgroundColor: '#e11d48',
+                borderRadius: 4
+              },
+              {
+                label: '크레온 평단가 손익',
+                data: avgVals,
+                backgroundColor: '#3b82f6',
+                borderRadius: 4
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+            scales: {
+              y: {
+                ticks: {
+                  font: { size: 10 },
+                  callback: (v) => (v / 10000).toLocaleString() + '만'
+                }
+              },
+              x: { ticks: { font: { size: 10 } } }
+            }
+          }
+        });
+      }
+
+      function updateTickerDatalist(data) {
+        const dl = document.getElementById('ticker-datalist');
+        const tickers = [...new Set(state.trades.map(t => t.ticker))];
+        dl.innerHTML = tickers.map(tk => `<option value="${tk}">`).join('');
+
+        const quickWrap = document.getElementById('holding-quick-select-wrap');
+        if (data.holdings.length > 0 && document.getElementById('trade-side').value === 'SELL') {
+          quickWrap.classList.remove('hidden');
+        } else {
+          quickWrap.classList.add('hidden');
+        }
+      }
+
+      function updateSpecificLotOptions() {
+        const side = document.getElementById('trade-side').value;
+        const mode = document.getElementById('trade-match-mode').value;
+        const wrap = document.getElementById('specific-lot-wrap');
+        const sel = document.getElementById('trade-specific-lot');
+
+        if (side !== 'SELL' || mode !== 'SPECIFIC') {
+          wrap.classList.add('hidden');
+          return;
+        }
+        wrap.classList.remove('hidden');
+
+        const ticker = document.getElementById('trade-ticker').value.trim();
+        const data = computePortfolio();
+        const holding = data.holdings.find(h => h.ticker === ticker);
+        if (!holding || holding.openLots.length === 0) {
+          sel.innerHTML = '<option value="">해당 종목의 보유 로트가 없습니다</option>';
+          return;
+        }
+        sel.innerHTML = holding.openLots.map(l =>
+          `<option value="${l.id}">${l.date} 매수 | ${fmtWon(l.buyPrice)} | 잔여 ${l.remQty}주</option>`
+        ).join('');
+      }
+
+      function updatePreview() {
+        const side = document.getElementById('trade-side').value;
+        const market = document.getElementById('trade-market').value;
+        const price = Number(document.getElementById('trade-price').value) || 0;
+        const qty = Number(document.getElementById('trade-qty').value) || 0;
+        const gross = price * qty;
+        const feeRate = (Number(state.settings.feeRatePct) || 0) / 100;
+        const taxRate = side === 'SELL' ? (TAX_RATES[market] ?? 0.002) : 0;
+
+        const fee = Math.floor(gross * feeRate);
+        const tax = Math.floor(gross * taxRate);
+
+        document.getElementById('preview-gross').textContent = fmtWon(gross);
+        document.getElementById('preview-cost').textContent = side === 'BUY'
+          ? `수수료 ${fmtWon(fee)}`
+          : `수수료 ${fmtWon(fee)} + 세금 ${fmtWon(tax)}`;
+
+        const pnlRow = document.getElementById('preview-pnl-row');
+        if (side === 'SELL' && gross > 0) {
+          const ticker = document.getElementById('trade-ticker').value.trim();
+          const data = computePortfolio();
+          const h = data.holdings.find(x => x.ticker === ticker);
+          if (h && h.openLots.length > 0) {
+            const mode = document.getElementById('trade-match-mode').value;
+            const targetId = document.getElementById('trade-specific-lot').value;
+            let rem = qty;
+            let estGrossPnl = 0;
+            let estBuyFee = 0;
+            const lots = h.openLots.map(l => ({ ...l }));
+
+            const simTake = (l) => {
+              if (rem <= 0 || l.remQty <= 0) return;
+              const tk = Math.min(rem, l.remQty);
+              l.remQty -= tk;
+              rem -= tk;
+              estGrossPnl += (price - l.buyPrice) * tk;
+              estBuyFee += Math.round(l.buyFee * (tk / l.origQty));
+            };
+
+            if (mode === 'SPECIFIC' && targetId) {
+              const tgt = lots.find(l => l.id === targetId);
+              if (tgt) simTake(tgt);
+              for (let i = lots.length - 1; i >= 0 && rem > 0; i--) simTake(lots[i]);
+            } else if (mode === 'FIFO') {
+              for (let i = 0; i < lots.length && rem > 0; i++) simTake(lots[i]);
+            } else {
+              for (let i = lots.length - 1; i >= 0 && rem > 0; i--) simTake(lots[i]);
+            }
+
+            const netPnl = estGrossPnl - estBuyFee - fee - tax;
+            pnlRow.classList.remove('hidden');
+            const pEl = document.getElementById('preview-pnl');
+            pEl.textContent = fmtSignedWon(netPnl);
+            pEl.className = `tabular-nums ${netPnl >= 0 ? 'text-rose-600' : 'text-blue-600'}`;
+            return;
+          }
+        }
+        pnlRow.classList.add('hidden');
+      }
+
+      function setSide(side) {
+        document.getElementById('trade-side').value = side;
+        const buyBtn = document.getElementById('side-buy-btn');
+        const sellBtn = document.getElementById('side-sell-btn');
+        const submitBtn = document.getElementById('trade-submit-btn');
+        const sellBox = document.getElementById('sell-options-box');
+
+        if (side === 'BUY') {
+          buyBtn.className = 'px-3 py-1 text-xs font-semibold rounded-lg bg-rose-600 text-white shadow-sm transition';
+          sellBtn.className = 'px-3 py-1 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition';
+          submitBtn.className = 'w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition flex items-center justify-center gap-2';
+          submitBtn.innerHTML = '<i data-lucide="check" class="w-4 h-4"></i> 매수 기록 추가';
+          sellBox.classList.add('hidden');
+        } else {
+          sellBtn.className = 'px-3 py-1 text-xs font-semibold rounded-lg bg-blue-600 text-white shadow-sm transition';
+          buyBtn.className = 'px-3 py-1 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition';
+          submitBtn.className = 'w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition flex items-center justify-center gap-2';
+          submitBtn.innerHTML = '<i data-lucide="check" class="w-4 h-4"></i> 매도 기록 추가';
+          sellBox.classList.remove('hidden');
+        }
+        updateTickerDatalist(computePortfolio());
+        updateSpecificLotOptions();
+        updatePreview();
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      // Event Listeners
+      document.getElementById('trade-date').value = getTodayStr();
+      document.getElementById('withdraw-date').value = getTodayStr();
+
+      document.getElementById('side-buy-btn').addEventListener('click', () => setSide('BUY'));
+      document.getElementById('side-sell-btn').addEventListener('click', () => setSide('SELL'));
+
+      ['trade-market', 'trade-price', 'trade-qty', 'trade-ticker', 'trade-match-mode', 'trade-specific-lot'].forEach(id => {
+        document.getElementById(id).addEventListener('input', () => {
+          if (id === 'trade-ticker' || id === 'trade-match-mode') {
+            updateSpecificLotOptions();
+          }
+          updatePreview();
+        });
+      });
+
+      document.getElementById('use-holding-btn').addEventListener('click', () => {
+        const data = computePortfolio();
+        if (data.holdings.length > 0) {
+          const h = data.holdings[0];
+          document.getElementById('trade-ticker').value = h.ticker;
+          document.getElementById('trade-market').value = h.market;
+          updateSpecificLotOptions();
+          updatePreview();
+        }
+      });
+
+      document.getElementById('trade-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const side = document.getElementById('trade-side').value;
+        const date = document.getElementById('trade-date').value;
+        const market = document.getElementById('trade-market').value;
+        const ticker = document.getElementById('trade-ticker').value.trim();
+        const price = Number(document.getElementById('trade-price').value);
+        const qty = Number(document.getElementById('trade-qty').value);
+        const matchMode = document.getElementById('trade-match-mode').value;
+        const targetLotId = document.getElementById('trade-specific-lot').value;
+        const memo = document.getElementById('trade-memo').value.trim();
+
+        if (!ticker || price <= 0 || qty <= 0) {
+          showToast('종목명, 단가, 수량을 올바르게 입력하세요.', 'error');
+          return;
+        }
+
+        if (side === 'SELL') {
+          const data = computePortfolio();
+          const h = data.holdings.find(x => x.ticker === ticker);
+          const avail = h ? h.totalQty : 0;
+          if (qty > avail) {
+            showToast(`${ticker} 보유 수량(${avail}주)보다 많이 매도할 수 없습니다.`, 'error');
+            return;
+          }
+        }
+
+        state.trades.push({
+          id: 't_' + Date.now(),
+          date,
+          ticker,
+          market,
+          side,
+          price,
+          qty,
+          matchMode: side === 'SELL' ? matchMode : 'LIFO',
+          targetLotId: side === 'SELL' && matchMode === 'SPECIFIC' ? targetLotId : undefined,
+          memo
+        });
+
+        saveState();
+        document.getElementById('trade-price').value = '';
+        document.getElementById('trade-qty').value = '';
+        document.getElementById('trade-memo').value = '';
+        renderAll();
+        showToast(`${ticker} ${side === 'BUY' ? '매수' : '매도'} 기록을 저장했습니다.`, 'success');
+      });
+
+      // Tabs
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tab = btn.getAttribute('data-tab');
+          document.querySelectorAll('.tab-btn').forEach(b => {
+            b.className = 'tab-btn pb-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800';
+          });
+          btn.className = 'tab-btn pb-3 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-600';
+
+          document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+          document.getElementById('tab-' + tab).classList.remove('hidden');
+        });
+      });
+
+      // Settings Modal
+      const settingsModal = document.getElementById('settings-modal');
+      document.getElementById('open-settings-btn').addEventListener('click', () => {
+        document.getElementById('setting-capital').value = state.settings.initialCapital;
+        document.getElementById('setting-goal').value = state.settings.certGoal;
+        document.getElementById('setting-fee').value = state.settings.feeRatePct;
+        settingsModal.classList.remove('hidden');
+      });
+      ['close-settings-btn', 'cancel-settings-btn'].forEach(id => {
+        document.getElementById(id).addEventListener('click', () => settingsModal.classList.add('hidden'));
+      });
+      document.querySelectorAll('.fee-preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const preset = btn.getAttribute('data-fee-preset');
+          if (FEE_PRESETS[preset] !== undefined) {
+            document.getElementById('setting-fee').value = FEE_PRESETS[preset];
+          }
+          state.settings.feePreset = preset;
+        });
+      });
+      document.getElementById('settings-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.settings.initialCapital = Number(document.getElementById('setting-capital').value) || 10000000;
+        state.settings.certGoal = Number(document.getElementById('setting-goal').value) || 1500000;
+        state.settings.feeRatePct = Number(document.getElementById('setting-fee').value) || 0;
+        saveState();
+        settingsModal.classList.add('hidden');
+        renderAll();
+        showToast('설정이 저장되었습니다.', 'success');
+      });
+
+      // Withdraw Modal
+      const withdrawModal = document.getElementById('withdraw-modal');
+      document.getElementById('open-withdraw-btn').addEventListener('click', () => {
+        const data = computePortfolio();
+        const guide = document.getElementById('withdraw-guide-box');
+        if (data.safeWithdrawable > 0) {
+          guide.className = 'mb-4 rounded-xl p-3.5 text-xs leading-relaxed bg-emerald-50 text-emerald-900 border border-emerald-200';
+          guide.innerHTML = `현재 총 평가자산 <strong>${fmtWon(data.totalEquity)}</strong> 중 기준 원금을 초과한 <strong>${fmtWon(data.safeWithdrawable)}</strong>을 원금 훼손 없이 안전하게 출금할 수 있습니다.`;
+          document.getElementById('withdraw-amount').value = Math.floor(data.safeWithdrawable / 1000) * 1000 || Math.round(data.safeWithdrawable);
+        } else {
+          guide.className = 'mb-4 rounded-xl p-3.5 text-xs leading-relaxed bg-amber-50 text-amber-900 border border-amber-200';
+          guide.innerHTML = `현재 총 평가자산(<strong>${fmtWon(data.totalEquity)}</strong>)이 기준 원금(<strong>${fmtWon(data.initialCapital)}</strong>) 이하입니다. 지금 출금하면 원금이 줄어들 수 있습니다.`;
+          document.getElementById('withdraw-amount').value = '';
+        }
+        withdrawModal.classList.remove('hidden');
+      });
+      ['close-withdraw-btn', 'cancel-withdraw-btn'].forEach(id => {
+        document.getElementById(id).addEventListener('click', () => withdrawModal.classList.add('hidden'));
+      });
+      document.getElementById('fill-max-withdraw-btn').addEventListener('click', () => {
+        const data = computePortfolio();
+        document.getElementById('withdraw-amount').value = Math.round(data.safeWithdrawable);
+      });
+      document.getElementById('withdraw-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const date = document.getElementById('withdraw-date').value;
+        const amount = Number(document.getElementById('withdraw-amount').value);
+        const memo = document.getElementById('withdraw-memo').value.trim();
+        if (amount <= 0) {
+          showToast('출금 금액을 입력하세요.', 'error');
+          return;
+        }
+        state.withdrawals.push({
+          id: 'w_' + Date.now(),
+          date,
+          amount,
+          memo: memo || '자격증 수험비용 적립 출금'
+        });
+        saveState();
+        withdrawModal.classList.add('hidden');
+        document.getElementById('withdraw-memo').value = '';
+        renderAll();
+        showToast(`${fmtWon(amount)} 출금이 기록되었습니다.`, 'success');
+      });
+
+      // Sample / Reset / Backup
+      document.getElementById('load-sample-btn').addEventListener('click', () => {
+        state = createSampleState();
+        saveState();
+        renderAll();
+        showToast('물타기 착시 비교 샘플 데이터를 불러왔습니다.', 'info');
+      });
+
+      const resetModal = document.getElementById('reset-modal');
+      document.getElementById('clear-data-btn').addEventListener('click', () => resetModal.classList.remove('hidden'));
+      document.getElementById('cancel-reset-btn').addEventListener('click', () => resetModal.classList.add('hidden'));
+      document.getElementById('confirm-reset-btn').addEventListener('click', () => {
+        state = createEmptyState(state.settings);
+        saveState();
+        resetModal.classList.add('hidden');
+        renderAll();
+        showToast('1,000만원 빈 장부로 초기화했습니다.', 'info');
+      });
+
+      document.getElementById('export-json-btn').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `creon_daytrade_backup_${getTodayStr()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('JSON 백업 파일을 저장했습니다.', 'success');
+      });
+
+      document.getElementById('import-json-input').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const parsed = JSON.parse(ev.target.result);
+            if (parsed && parsed.settings && Array.isArray(parsed.trades)) {
+              state = parsed;
+              saveState();
+              renderAll();
+              showToast('백업 데이터를 복원했습니다.', 'success');
+            } else {
+              showToast('올바른 백업 파일 형식이 아닙니다.', 'error');
+            }
+          } catch (err) {
+            showToast('파일을 읽는 중 오류가 발생했습니다.', 'error');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      // Init
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
