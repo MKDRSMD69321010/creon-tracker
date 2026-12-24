@@ -1,0 +1,25 @@
+{
+  "name": "크레온 단타 & 물타기 로트 추적기",
+  "short_name": "크레온 단타",
+  "description": "대신 크레온 1,000만원 단타 수익률, 물타기 로트별 순수익 및 출금 가능액 추적기",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#4f46e5",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
