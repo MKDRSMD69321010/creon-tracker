@@ -143,6 +143,7 @@
   </div>
 
 
+
   <!-- Cloud Migration Modal -->
   <div id="migrate-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
@@ -181,10 +182,16 @@
             <span id="google-auth-label">구글 로그인</span>
           </button>
         </div>
-        <button id="load-sample-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-600"></i>
-          <span class="hidden sm:inline">물타기 예시</span>
-        </button>
+        <div class="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+          <button id="undo-btn" type="button" disabled class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md text-slate-400 cursor-not-allowed transition" title="이전 상태로 되돌리기 (Ctrl+Z)">
+            <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">이전</span>
+          </button>
+          <button id="redo-btn" type="button" disabled class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md text-slate-400 cursor-not-allowed transition" title="다음 상태로 다시 실행 (Ctrl+Y)">
+            <i data-lucide="redo-2" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">다음</span>
+          </button>
+        </div>
         <button id="clear-data-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition">
           <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
           <span class="hidden sm:inline">빈 장부</span>
@@ -489,6 +496,85 @@
   <script>
     (function () {
       const STORAGE_KEY = 'creon_daytrade_tracker_v1';
+      const UNDO_STACK_KEY = 'creon_daytrade_tracker_undo_stack_v2';
+      const REDO_STACK_KEY = 'creon_daytrade_tracker_redo_stack_v2';
+      const MAX_HISTORY = 30;
+
+      function readStack(key) {
+        try {
+          const raw = localStorage.getItem(key);
+          const arr = raw ? JSON.parse(raw) : [];
+          return Array.isArray(arr) ? arr : [];
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function writeStack(key, arr) {
+        try {
+          localStorage.setItem(key, JSON.stringify(arr.slice(-MAX_HISTORY)));
+        } catch (e) {}
+      }
+
+      function cloneState(obj) {
+        return JSON.parse(JSON.stringify(obj));
+      }
+
+      function saveUndoSnapshot() {
+        const undoStack = readStack(UNDO_STACK_KEY);
+        undoStack.push(cloneState(state));
+        writeStack(UNDO_STACK_KEY, undoStack);
+        writeStack(REDO_STACK_KEY, []);
+        updateUndoButton();
+      }
+
+      function updateUndoButton() {
+        const undoBtn = document.getElementById('undo-btn');
+        const redoBtn = document.getElementById('redo-btn');
+        const canUndo = readStack(UNDO_STACK_KEY).length > 0;
+        const canRedo = readStack(REDO_STACK_KEY).length > 0;
+
+        if (undoBtn) {
+          undoBtn.disabled = !canUndo;
+          undoBtn.className = canUndo
+            ? 'inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md text-slate-700 hover:bg-white hover:shadow-sm transition cursor-pointer'
+            : 'inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md text-slate-400 cursor-not-allowed transition';
+        }
+        if (redoBtn) {
+          redoBtn.disabled = !canRedo;
+          redoBtn.className = canRedo
+            ? 'inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md text-slate-700 hover:bg-white hover:shadow-sm transition cursor-pointer'
+            : 'inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md text-slate-400 cursor-not-allowed transition';
+        }
+      }
+
+      function performUndo() {
+        const undoStack = readStack(UNDO_STACK_KEY);
+        if (undoStack.length === 0) return;
+        const redoStack = readStack(REDO_STACK_KEY);
+        redoStack.push(cloneState(state));
+        state = undoStack.pop();
+        writeStack(UNDO_STACK_KEY, undoStack);
+        writeStack(REDO_STACK_KEY, redoStack);
+        saveState();
+        updateUndoButton();
+        renderAll();
+        showToast('이전 상태로 되돌렸습니다.', 'info');
+      }
+
+      function performRedo() {
+        const redoStack = readStack(REDO_STACK_KEY);
+        if (redoStack.length === 0) return;
+        const undoStack = readStack(UNDO_STACK_KEY);
+        undoStack.push(cloneState(state));
+        state = redoStack.pop();
+        writeStack(UNDO_STACK_KEY, undoStack);
+        writeStack(REDO_STACK_KEY, redoStack);
+        saveState();
+        updateUndoButton();
+        renderAll();
+        showToast('다음 상태로 다시 적용했습니다.', 'info');
+      }
 
       const TAX_RATES = {
         KOSPI: 0.002,   // 0.20% (증권거래세 0.05% + 농특세 0.15%, 2026년 기준)
@@ -1234,6 +1320,7 @@
             const tk = e.target.getAttribute('data-curprice-ticker');
             const val = Number(e.target.value);
             if (val > 0) {
+              saveUndoSnapshot();
               state.currentPrices[tk] = val;
               saveState();
               renderAll();
@@ -1297,10 +1384,11 @@
         tbody.querySelectorAll('[data-delete-trade]').forEach(btn => {
           btn.addEventListener('click', () => {
             const id = btn.getAttribute('data-delete-trade');
+            saveUndoSnapshot();
             state.trades = state.trades.filter(x => x.id !== id);
             saveState();
             renderAll();
-            showToast('매매 내역을 삭제했습니다.', 'info');
+            showToast('매매 내역을 삭제했습니다. 상단 [이전] 버튼으로 복구 가능합니다.', 'info');
           });
         });
       }
@@ -1327,10 +1415,11 @@
         tbody.querySelectorAll('[data-delete-withdrawal]').forEach(btn => {
           btn.addEventListener('click', () => {
             const id = btn.getAttribute('data-delete-withdrawal');
+            saveUndoSnapshot();
             state.withdrawals = state.withdrawals.filter(x => x.id !== id);
             saveState();
             renderAll();
-            showToast('출금 내역을 삭제했습니다.', 'info');
+            showToast('출금 내역을 삭제했습니다. 상단 [이전] 버튼으로 복구 가능합니다.', 'info');
           });
         });
       }
@@ -1605,6 +1694,7 @@
           }
         }
 
+        saveUndoSnapshot();
         state.trades.push({
           id: 't_' + Date.now(),
           date,
@@ -1662,6 +1752,7 @@
       });
       document.getElementById('settings-form').addEventListener('submit', (e) => {
         e.preventDefault();
+        saveUndoSnapshot();
         state.settings.initialCapital = Number(document.getElementById('setting-capital').value) || 10000000;
         state.settings.certGoal = Number(document.getElementById('setting-goal').value) || 1500000;
         state.settings.feeRatePct = Number(document.getElementById('setting-fee').value) || 0;
@@ -1703,6 +1794,7 @@
           showToast('출금 금액을 입력하세요.', 'error');
           return;
         }
+        saveUndoSnapshot();
         state.withdrawals.push({
           id: 'w_' + Date.now(),
           date,
@@ -1716,23 +1808,32 @@
         showToast(`${fmtWon(amount)} 출금이 기록되었습니다.`, 'success');
       });
 
-      // Sample / Reset / Backup
-      document.getElementById('load-sample-btn').addEventListener('click', () => {
-        state = createSampleState();
-        saveState();
-        renderAll();
-        showToast('물타기 착시 비교 샘플 데이터를 불러왔습니다.', 'info');
+      // Undo (이전) / Redo (다음) / Keyboard Shortcuts / Reset / Backup
+      document.getElementById('undo-btn').addEventListener('click', performUndo);
+      document.getElementById('redo-btn').addEventListener('click', performRedo);
+      document.addEventListener('keydown', (e) => {
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+        const isMod = e.ctrlKey || e.metaKey;
+        if (isMod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          performUndo();
+        } else if (isMod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
+          e.preventDefault();
+          performRedo();
+        }
       });
 
       const resetModal = document.getElementById('reset-modal');
       document.getElementById('clear-data-btn').addEventListener('click', () => resetModal.classList.remove('hidden'));
       document.getElementById('cancel-reset-btn').addEventListener('click', () => resetModal.classList.add('hidden'));
       document.getElementById('confirm-reset-btn').addEventListener('click', () => {
+        saveUndoSnapshot();
         state = createEmptyState(state.settings);
         saveState();
         resetModal.classList.add('hidden');
         renderAll();
-        showToast('1,000만원 빈 장부로 초기화했습니다.', 'info');
+        showToast('빈 장부로 초기화했습니다. 상단 [이전] 버튼으로 복구 가능합니다.', 'info');
       });
 
       document.getElementById('export-json-btn').addEventListener('click', () => {
@@ -1754,10 +1855,11 @@
           try {
             const parsed = JSON.parse(ev.target.result);
             if (parsed && parsed.settings && Array.isArray(parsed.trades)) {
+              saveUndoSnapshot();
               state = parsed;
               saveState();
               renderAll();
-              showToast('백업 데이터를 복원했습니다.', 'success');
+              showToast('백업 데이터를 복원했습니다. 상단 [이전] 버튼으로 복구 가능합니다.', 'success');
             } else {
               showToast('올바른 백업 파일 형식이 아닙니다.', 'error');
             }
@@ -1770,6 +1872,7 @@
       });
 
       // Init
+      updateUndoButton();
       renderAll();
       initFirebaseSync();
     })();
